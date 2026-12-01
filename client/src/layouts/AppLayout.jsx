@@ -1,14 +1,23 @@
 import { NavLink, Outlet, Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 
-const navItems = [
+const baseNavItems = [
   { to: '/drips', label: 'Drips', icon: DripsIcon },
+  { to: '/templates', label: 'Templates', icon: TemplatesIcon },
   { to: '/logs', label: 'Logs', icon: LogsIcon },
 ]
 
 const AppLayout = () => {
-  const { logout } = useAuth()
+  const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const isAdmin = user?.role?.toLowerCase() === 'admin'
+  const navItems = isAdmin
+    ? [
+        ...baseNavItems.slice(0, 1),
+        { to: '/products', label: 'Products', icon: ProductsIcon },
+        ...baseNavItems.slice(1),
+      ]
+    : baseNavItems
 
   const handleSignOut = async () => {
     try {
@@ -137,6 +146,24 @@ function DripsIcon({ className, active }) {
   )
 }
 
+function TemplatesIcon({ className, active }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={active ? 2 : 1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
+    </svg>
+  )
+}
+
 function LogsIcon({ className, active }) {
   return (
     <svg
@@ -151,6 +178,24 @@ function LogsIcon({ className, active }) {
     >
       <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
       <path d="M14 3v5h5M9 13h6M9 17h4" />
+    </svg>
+  )
+}
+
+function ProductsIcon({ className, active }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={active ? 2 : 1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+      <path d="M3.3 7 12 12l8.7-5M12 22V12" />
     </svg>
   )
 }

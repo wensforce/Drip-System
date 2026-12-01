@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getApiErrorMessages, listDrips } from '../api/drips'
+import { listProducts } from '../api/products'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll'
 
@@ -34,7 +35,23 @@ const STATUS_META = {
 const Drips = () => {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('ALL')
+  const [product, setProduct] = useState('')
+  const [products, setProducts] = useState([])
   const debouncedSearch = useDebouncedValue(search, 350)
+
+  useEffect(() => {
+    let cancelled = false
+    listProducts({ page: 1 })
+      .then((data) => {
+        if (!cancelled) setProducts(data?.items ?? [])
+      })
+      .catch(() => {
+        if (!cancelled) setProducts([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const fetchPage = useCallback(
     (page) =>
@@ -42,8 +59,9 @@ const Drips = () => {
         page,
         status: status === 'ALL' ? undefined : status,
         search: debouncedSearch,
+        product: product || undefined,
       }),
-    [status, debouncedSearch],
+    [status, debouncedSearch, product],
   )
 
   const {
@@ -57,7 +75,7 @@ const Drips = () => {
     retry,
   } = useInfiniteScroll({
     fetchPage,
-    deps: [status, debouncedSearch],
+    deps: [status, debouncedSearch, product],
   })
 
   const errorMessages = error ? getApiErrorMessages(error) : []
@@ -107,6 +125,26 @@ const Drips = () => {
                 focus:bg-white/75 focus:ring-2 focus:ring-primary/20
               "
             />
+          </label>
+
+          <label className="shrink-0 sm:w-48">
+            <span className="sr-only">Product</span>
+            <select
+              value={product}
+              onChange={(e) => setProduct(e.target.value)}
+              className="
+                h-10 w-full rounded-full border border-white/70 bg-white/55 px-3.5 text-sm
+                text-foreground shadow-[inset_0_1px_0_rgb(255_255_255_/_0.9)] outline-none
+                focus:bg-white/75 focus:ring-2 focus:ring-primary/20
+              "
+            >
+              <option value="">All products</option>
+              {products.map((p) => (
+                <option key={p.id} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
           </label>
 
           <div
@@ -245,6 +283,12 @@ function DripCard({ drip }) {
         </div>
 
         <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-white/35 pt-3 text-xs text-foreground-muted">
+          {drip.product?.name ? (
+            <>
+              <span className="truncate">{drip.product.name}</span>
+              <span aria-hidden>·</span>
+            </>
+          ) : null}
           <span>
             {steps} step{steps === 1 ? '' : 's'}
           </span>

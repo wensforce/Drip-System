@@ -1,23 +1,25 @@
+import { isLeadAskField } from '../../constants/leadAskFields'
+
 /**
  * Merge DoubleTick template components with form preview data
  * so we can render a WhatsApp-style message.
+ *
+ * Text placeholders stay as {{var}} unless formTpl.variables supply fills.
+ * Lead askVars (customer.name / customer.mobile) use SAMPLE_LEAD for preview.
+ * IMAGE / VIDEO / carousel only resolve media URLs (with preview fallbacks).
  */
 
-// ── preview-only sample (delete this block later if unused) ──────────────
-const PREVIEW_SAMPLE = 'Dear'
+/** Fallback media when DoubleTick / form has no URL (preview only). */
+const FALLBACK_IMAGE =
+  'https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&w=800&q=80'
+const FALLBACK_VIDEO =
+  'https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4'
 
-/** TEXT → sample fills header; IMAGE / VIDEO / cards → sample prepends body. */
-function applyPreviewSample(formTpl, headerFormat) {
-  const vars = Array.isArray(formTpl?.variables) ? [...formTpl.variables] : []
-  const isText =
-    !formTpl?.cardEnabled &&
-    String(headerFormat || formTpl?.header?.type || '').toUpperCase() === 'TEXT'
-  if (isText) {
-    return { headerSample: PREVIEW_SAMPLE, bodyValues: vars }
-  }
-  return { headerSample: null, bodyValues: [PREVIEW_SAMPLE, ...vars] }
+/** Dummy lead data for askVar-mapped slots in preview only. */
+export const SAMPLE_LEAD = {
+  'customer.name': 'Amit Sharma',
+  'customer.mobile': '+91 98765 43210',
 }
-// ── end preview-only sample ──────────────────────────────────────────────
 
 function findComponent(components, type) {
   return (components ?? []).find(
@@ -25,31 +27,122 @@ function findComponent(components, type) {
   )
 }
 
+/** Resolve a slot: lead ask → sample, fixed value → as typed, else null (keep {{token}}). */
+export function resolvePreviewSlotValue(value, askKey) {
+  if (isLeadAskField(askKey)) {
+    const key = String(askKey).trim()
+    return SAMPLE_LEAD[key] ?? key
+  }
+  const text = String(value ?? '').trim()
+  return text || null
+}
+
 /**
- * Replace {{var}} / {{1}} placeholders using component variable defs + form values.
- * Form `variables` are ordered values matching BODY variable order.
+ * TEXT header with a variable → 1st form var = header, rest = body.
+ * Ask-mapped slots use SAMPLE_LEAD so preview shows realistic text.
  */
-function fillBodyText(text, componentVariables, formValues) {
+function splitPreviewValues(formTpl, headerComp) {
+  const userVars = Array.isArray(formTpl?.variables) ? formTpl.variables : []
+  const askVars = Array.isArray(formTpl?.askVars) ? formTpl.askVars : []
+  const len = Math.max(userVars.length, askVars.length)
+
+  const resolved = Array.from({ length: len }, (_, i) =>
+    resolvePreviewSlotValue(userVars[i], askVars[i]),
+  )
+
+  const headerFormat = String(headerComp?.format || '').toUpperCase()
+  const headerNeedsValue =
+    headerFormat === 'TEXT' && (headerComp?.variables?.length ?? 0) > 0
+
+  if (headerNeedsValue) {
+    return {
+      headerValues: resolved.length ? [resolved[0]] : [],
+      bodyValues: resolved.slice(1),
+    }
+  }
+
+  return { headerValues: [], bodyValues: resolved }
+}
+
+/** Replace {{name}} / {{1}} only when a matching value is provided. */
+function fillText(text, componentVariables, values) {
   if (!text) return ''
-  const values = Array.isArray(formValues) ? formValues : []
   const defs = Array.isArray(componentVariables) ? componentVariables : []
+  const vals = Array.isArray(values) ? values : []
 
   let result = String(text)
-
   const replaceToken = (input, token, value) =>
     input.split(`{{${token}}}`).join(value)
 
   defs.forEach((def, index) => {
     const key = def?.name != null ? String(def.name) : String(index + 1)
-    const value = values[index] != null ? String(values[index]) : `{{${key}}}`
-    result = replaceToken(result, key, value)
+    if (vals[index] == null) return
+    result = replaceToken(result, key, String(vals[index]))
   })
 
-  values.forEach((value, index) => {
+  vals.forEach((value, index) => {
+    if (value == null) return
     result = replaceToken(result, String(index + 1), String(value))
   })
 
   return result
+}
+
+function mediaUrlFromHeader(headerComp, fallbackType = 'image') {
+  const fromDt = headerComp?.variables?.[0]?.mediaUrl
+  if (fromDt) return String(fromDt)
+  return fallbackType === 'video' ? FALLBACK_VIDEO : FALLBACK_IMAGE
+}
+
+/**
+ * Map DoubleTick CAROUSEL cards → bubble card list (media + raw body text).
+ */
+function mapCarouselCards(carouselComp, formCards = []) {
+  const dtCards = Array.isArray(carouselComp?.cards) ? carouselComp.cards : []
+  if (dtCards.length === 0) {
+    return (formCards ?? []).map((c, i) => ({
+      mediaType: c.mediaType || 'image',
+      body: c.body || '',
+      url: c.url || `${FALLBACK_IMAGE}&sig=${i}`,
+      buttons: [],
+    }))
+  }
+
+  return dtCards.map((card, index) => {
+    const comps = card?.components ?? []
+    const header = findComponent(comps, 'HEADER')
+    const body = findComponent(comps, 'BODY')
+    const button = findComponent(comps, 'BUTTON')
+    const formCard = formCards[index]
+
+    const format = String(header?.format || 'IMAGE').toUpperCase()
+    const mediaType = format === 'VIDEO' ? 'video' : 'image'
+    const url =
+      formCard?.url ||
+      mediaUrlFromHeader(header, mediaType) ||
+      `${FALLBACK_IMAGE}&sig=${index}`
+
+    const bodyText = body?.text
+      ? fillText(
+          body.text,
+          body.variables,
+          formCard?.body ? [formCard.body] : [],
+        )
+      : formCard?.body || ''
+
+    const buttons = (button?.buttons ?? []).map((b) => ({
+      type: String(b.type || '').toUpperCase() === 'URL' ? 'url' : 'quick_reply',
+      text: b.text || '',
+      url: b.url || null,
+    }))
+
+    return {
+      mediaType,
+      url,
+      body: bodyText,
+      buttons,
+    }
+  })
 }
 
 /**
@@ -62,34 +155,29 @@ export function mergeTemplatePreview(dtTemplate, formTpl) {
   const bodyComp = findComponent(components, 'BODY')
   const footerComp = findComponent(components, 'FOOTER')
   const buttonComp = findComponent(components, 'BUTTON')
+  const carouselComp = findComponent(components, 'CAROUSEL')
 
   const headerFormat = String(headerComp?.format || '').toUpperCase()
   const formHeader = formTpl?.header
-  const { headerSample, bodyValues } = applyPreviewSample(formTpl, headerFormat)
+  const { headerValues, bodyValues } = splitPreviewValues(formTpl, headerComp)
 
   let header = null
   if (headerComp) {
     if (headerFormat === 'IMAGE' || headerFormat === 'VIDEO') {
+      const kind = headerFormat === 'VIDEO' ? 'video' : 'image'
       header = {
-        type: headerFormat.toLowerCase(),
-        url:
-          formHeader?.url ||
-          headerComp.variables?.[0]?.mediaUrl ||
-          null,
+        type: kind,
+        url: formHeader?.url || mediaUrlFromHeader(headerComp, kind),
       }
     } else if (headerFormat === 'TEXT') {
-      const headerValues = [
-        headerSample ??
-          formHeader?.placeholder ??
-          formHeader?.text ??
-          null,
-      ].filter((v) => v != null && String(v).trim())
-      const text = fillBodyText(
-        headerComp.text || '',
-        headerComp.variables,
-        headerValues,
-      )
-      header = { type: 'text', text }
+      header = {
+        type: 'text',
+        text: fillText(
+          headerComp.text || '',
+          headerComp.variables,
+          headerValues,
+        ),
+      }
     } else if (formHeader?.url) {
       header = {
         type: formHeader.type || 'image',
@@ -102,17 +190,22 @@ export function mergeTemplatePreview(dtTemplate, formTpl) {
       url: formHeader.url,
     }
   } else if (
-    String(formHeader?.type || '').toUpperCase() === 'TEXT'
+    String(formHeader?.type || '').toUpperCase() === 'TEXT' &&
+    (formHeader?.placeholder != null ||
+      formHeader?.text != null ||
+      formHeader?.askVar)
   ) {
+    const sample = resolvePreviewSlotValue(
+      formHeader.placeholder ?? formHeader.text,
+      formHeader.askVar,
+    )
     header = {
       type: 'text',
-      text: String(
-        headerSample ?? formHeader?.placeholder ?? formHeader?.text ?? '',
-      ),
+      text: sample != null ? String(sample) : '',
     }
   }
 
-  const bodyText = fillBodyText(
+  const bodyText = fillText(
     bodyComp?.text || '',
     bodyComp?.variables,
     bodyValues,
@@ -143,11 +236,11 @@ export function mergeTemplatePreview(dtTemplate, formTpl) {
           url: b.url || null,
         }))
 
-  const cards = (formTpl?.cards ?? []).map((c) => ({
-    mediaType: c.mediaType || 'image',
-    body: c.body || '',
-    url: c.url || '',
-  }))
+  const cards = mapCarouselCards(carouselComp, formTpl?.cards)
+  const cardEnabled =
+    Boolean(formTpl?.cardEnabled) ||
+    cards.length > 0 ||
+    Boolean(carouselComp)
 
   return {
     templateName: formTpl?.templateName || dtTemplate?.name || 'template',
@@ -157,14 +250,10 @@ export function mergeTemplatePreview(dtTemplate, formTpl) {
     qualityScore: dtTemplate?.qualityScore || null,
     found: Boolean(dtTemplate),
     header,
-    bodyText:
-      bodyText ||
-      (bodyValues.length
-        ? bodyValues.join(' · ')
-        : 'No body text in template'),
+    bodyText: bodyText || 'No body text in template',
     footerText,
-    buttons,
+    buttons: cardEnabled ? [] : buttons,
     cards,
-    cardEnabled: Boolean(formTpl?.cardEnabled),
+    cardEnabled,
   }
 }

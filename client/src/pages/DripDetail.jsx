@@ -380,6 +380,12 @@ const DripDetail = () => {
             <span>
               {templateCount} template{templateCount === 1 ? '' : 's'}
             </span>
+            {drip.product?.name ? (
+              <>
+                <span aria-hidden>·</span>
+                <span>Product: {drip.product.name}</span>
+              </>
+            ) : null}
             {drip.leadStatus ? (
               <>
                 <span aria-hidden>·</span>
@@ -566,7 +572,9 @@ function DayPreview({ dayNumber, templates }) {
 
 function TemplatePreview({ step, index, dayNumber }) {
   const timing = formatStepTiming(step, dayNumber)
-  const variables = normalizeVariables(step.variables)
+  const headerVariable = displayHeaderVariable(step)
+  const variables = displayVariables(step)
+  const askVars = collectAskVars(step)
   const buttons = Array.isArray(step.buttons) ? step.buttons : []
   const cards = normalizeCards(step)
 
@@ -600,7 +608,8 @@ function TemplatePreview({ step, index, dayNumber }) {
               {step.header?.type ||
               step.header?.url ||
               step.header?.mediaUrl ||
-              step.header?.text ? (
+              step.header?.text ||
+              headerVariable ? (
                 <p className="text-foreground-secondary">
                   <span className="text-foreground-muted">Header</span>
                   <span className="mx-1.5 text-foreground-muted/50">·</span>
@@ -608,7 +617,7 @@ function TemplatePreview({ step, index, dayNumber }) {
                     step.header?.type
                       ? String(step.header.type).toLowerCase()
                       : null,
-                    step.header?.text,
+                    headerVariable,
                     step.header?.url || step.header?.mediaUrl,
                   ]
                     .filter(Boolean)
@@ -631,9 +640,17 @@ function TemplatePreview({ step, index, dayNumber }) {
 
           {variables.length > 0 ? (
             <p className="mt-2.5 text-sm text-foreground-secondary">
-              <span className="text-foreground-muted">Variables</span>
+              <span className="text-foreground-muted">Body variables</span>
               <span className="mx-1.5 text-foreground-muted/50">·</span>
               {variables.join(', ')}
+            </p>
+          ) : null}
+
+          {askVars.length > 0 ? (
+            <p className="mt-1.5 text-sm text-foreground-secondary">
+              <span className="text-foreground-muted">From lead</span>
+              <span className="mx-1.5 text-foreground-muted/50">·</span>
+              {askVars.join(', ')}
             </p>
           ) : null}
 
@@ -722,7 +739,7 @@ function CoverImage({ name, src }) {
   )
 }
 
-/** Group API steps into day buckets for preview (matches form builder). */
+/** Group API steps into day buckets (matches form builder / dripFormUtils). */
 function groupStepsByDay(steps) {
   const sorted = [...(steps ?? [])].sort(
     (a, b) => (a.stepOrder ?? 0) - (b.stepOrder ?? 0),
@@ -731,14 +748,15 @@ function groupStepsByDay(steps) {
   let nextAutoDay = 1
 
   for (const step of sorted) {
+    // Prefer stored dayNumber for both fixed and delayed (day-1 delays keep dayNumber: 1).
     let dayNum =
-      step.type === 'fixed' && Number(step.dayNumber) >= 1
-        ? Number(step.dayNumber)
-        : null
+      Number(step.dayNumber) >= 1 ? Number(step.dayNumber) : null
 
     if (dayNum == null) {
-      dayNum = nextAutoDay
-      nextAutoDay += 1
+      // Delayed without dayNumber stays on the current day; fixed opens a new day.
+      dayNum =
+        step.type === 'delayed' ? Math.max(1, nextAutoDay - 1) : nextAutoDay
+      if (step.type !== 'delayed') nextAutoDay += 1
     } else {
       nextAutoDay = Math.max(nextAutoDay, dayNum + 1)
     }
@@ -789,6 +807,38 @@ function normalizeVariables(variables) {
   return []
 }
 
+function isMediaHeader(header) {
+  if (!header || typeof header !== 'object') return false
+  if (header.url || header.mediaUrl) return true
+  const type = String(header.type || '').toUpperCase()
+  return type === 'IMAGE' || type === 'VIDEO' || type === 'DOCUMENT'
+}
+
+/** Body variables only — TEXT header placeholder is shown under Header, not here. */
+function displayVariables(step) {
+  return normalizeVariables(step.variables)
+}
+
+function displayHeaderVariable(step) {
+  const header = step.header
+  if (!header || isMediaHeader(header)) return null
+  if (header.askVar) return `lead:${header.askVar}`
+  const ph = header.placeholder ?? header.text
+  if (ph == null || !String(ph).trim()) return null
+  return String(ph).trim()
+}
+
+function collectAskVars(step) {
+  const keys = []
+  const headerAsk = step.header?.askVar
+  if (headerAsk) keys.push(String(headerAsk))
+  const bodyAsk = Array.isArray(step.askVars) ? step.askVars : []
+  for (const key of bodyAsk) {
+    if (key && !keys.includes(key)) keys.push(String(key))
+  }
+  return keys
+}
+
 function normalizeCards(step) {
   if (Array.isArray(step.cards)) {
     return step.cards.filter((c) => c?.title || c?.body || c?.url)
@@ -815,12 +865,14 @@ function formatDate(iso) {
   }
 }
 
+/** sendTime stores wall clock in UTC components (e.g. 10:01 → …T10:01:00.000Z). */
 function formatTime(iso) {
   try {
-    return new Intl.DateTimeFormat(undefined, {
-      hour: 'numeric',
-      minute: '2-digit',
-    }).format(new Date(iso))
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ''
+    const hh = String(d.getUTCHours()).padStart(2, '0')
+    const mm = String(d.getUTCMinutes()).padStart(2, '0')
+    return `${hh}:${mm}`
   } catch {
     return ''
   }

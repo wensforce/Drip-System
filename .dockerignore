@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+server/generated
+**/.agents
+**/.claude
+**/.windsurf
+**/docs
+**/*.md
+**/.DS_Store
+**/*.log

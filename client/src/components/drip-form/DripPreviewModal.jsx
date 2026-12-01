@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { getApiErrorMessages } from '../../api/drips'
 import { resolveTemplates } from '../../api/templates'
 import { LEAD_STATUSES } from './dripFormUtils'
-import { mergeTemplatePreview } from './templatePreviewMerge'
+import { SAMPLE_LEAD, mergeTemplatePreview } from './templatePreviewMerge'
 import WhatsAppBubble from './WhatsAppBubble'
 
 /**
@@ -191,6 +191,17 @@ export default function DripPreviewModal({ open, preview, onClose }) {
                   {preview.description}
                 </p>
               ) : null}
+
+              <p className="mb-4 rounded-2xl bg-white/55 px-3.5 py-2 text-[11px] leading-relaxed text-foreground-muted backdrop-blur-sm">
+                Lead fields use sample data for preview:{' '}
+                <span className="font-semibold text-foreground-secondary">
+                  {SAMPLE_LEAD['customer.name']}
+                </span>
+                {' · '}
+                <span className="font-semibold text-foreground-secondary">
+                  {SAMPLE_LEAD['customer.mobile']}
+                </span>
+              </p>
 
               {days.length === 0 ? (
                 <p className="rounded-2xl bg-white/70 px-4 py-10 text-center text-sm text-foreground-muted">

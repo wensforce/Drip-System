@@ -1,34 +1,33 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { listProducts } from '../../api/products'
+import { resolveTemplates } from '../../api/templates'
+import { isLeadAskField } from '../../constants/leadAskFields'
 import {
-  BUTTON_TYPES,
-  HEADER_MEDIA_TYPES,
+  DELAY_PRESETS,
+  LEAD_ASK_FIELDS,
   LEAD_STATUSES,
-  MAX_BUTTONS,
-  MAX_CARDS,
   MAX_TEMPLATES_PER_DAY,
-  MIN_CARDS,
   TIME_PRESETS,
-  VARIABLE_PRESETS,
-  createEmptyButton,
-  createEmptyCard,
+  applyWhatsAppTemplate,
   createEmptyDay,
   createEmptyForm,
   createEmptyTemplate,
   dripToFormState,
   buildPreviewModel,
+  formatTemplateSchedule,
   formStateToPayload,
-  generateTemplateName,
-  maxVariablesForTemplate,
   renumberDays,
   validateForm,
 } from './dripFormUtils'
 import DripPreviewModal from './DripPreviewModal'
 import MediaUrlField from './MediaUrlField'
+import TemplateNamePicker from './TemplateNamePicker'
 import ThumbnailField from './ThumbnailField'
 
 /**
- * Shared create / edit drip builder — Day is parent; templates nest inside.
+ * Shared create / edit drip builder.
+ * Each day nests selected WhatsApp templates + fill values / overrides.
  */
 const DripForm = ({
   mode = 'create',
@@ -45,10 +44,38 @@ const DripForm = ({
   const [submitting, setSubmitting] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [previewModel, setPreviewModel] = useState(null)
+  const [products, setProducts] = useState([])
+  const [productsLoading, setProductsLoading] = useState(true)
+  const [productsError, setProductsError] = useState(null)
 
   const title = mode === 'edit' ? 'Edit drip' : 'Create drip'
   const submitLabel = mode === 'edit' ? 'Save changes' : 'Create drip'
   const canPreview = validateForm(form).length === 0
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadProducts = async () => {
+      setProductsLoading(true)
+      setProductsError(null)
+      try {
+        const data = await listProducts({ page: 1 })
+        if (cancelled) return
+        setProducts(data?.items ?? [])
+      } catch (err) {
+        if (cancelled) return
+        setProducts([])
+        setProductsError(err)
+      } finally {
+        if (!cancelled) setProductsLoading(false)
+      }
+    }
+
+    loadProducts()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     if (!canPreview && previewOpen) {
@@ -89,6 +116,14 @@ const DripForm = ({
             // Always clone nested arrays so templates never share refs
             if ('variables' in patch) {
               next.variables = [...(patch.variables ?? [])]
+            }
+            if ('askVars' in patch) {
+              next.askVars = [...(patch.askVars ?? [])]
+            }
+            if ('variableSlots' in patch) {
+              next.variableSlots = (patch.variableSlots ?? []).map((s) => ({
+                ...s,
+              }))
             }
             if ('cards' in patch) {
               next.cards = (patch.cards ?? []).map((c) => ({ ...c }))
@@ -289,6 +324,30 @@ const DripForm = ({
             />
           </Field>
           <Field
+            label="Product"
+            hint="Which product this campaign is for."
+          >
+            <select
+              value={form.productId}
+              onChange={(e) => updateBasics('productId', e.target.value)}
+              disabled={submitting || productsLoading}
+              className={inputClass}
+            >
+              <option value="">
+                {productsLoading
+                  ? 'Loading products…'
+                  : productsError
+                    ? 'Failed to load products'
+                    : 'Select a product'}
+              </option>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field
             label="Lead status"
             hint="Drip only sends when the lead’s status matches this value."
           >
@@ -320,7 +379,7 @@ const DripForm = ({
           <SectionHeading
             step="2"
             title="Message schedule"
-            hint="Day 1 is the day a contact joins. Open a day to edit its templates."
+            hint="Day 1 can use fixed time or delay after the previous send. From day 2, every template needs a fixed send time."
           />
           <button
             type="button"
@@ -388,8 +447,9 @@ function DayBlock({
     Math.max(0, day.templates.length - 1),
   )
   const activeTpl = day.templates[activeIndex]
+  const allowDelay = dayIndex === 0
   const timesSummary = day.templates
-    .map((t) => t.sendTime)
+    .map((t) => formatTemplateSchedule(t))
     .filter(Boolean)
     .join(' · ')
 
@@ -440,6 +500,9 @@ function DayBlock({
           ) : (
             <span className="mt-0.5 block text-xs text-foreground-muted">
               Up to {MAX_TEMPLATES_PER_DAY} templates on this day
+              {allowDelay
+                ? ' · fixed time or delay'
+                : ' · fixed send time only'}
             </span>
           )}
         </span>
@@ -452,7 +515,7 @@ function DayBlock({
       </button>
 
       {isOpen ? (
-        <div className="border-t border-white/50 px-4 pt-4 pb-5 sm:px-5">
+        <div className="border-t border-secondary-200/80 bg-background-muted/35 px-4 pt-4 pb-5 sm:px-5">
           {/* Template tabs */}
           <div className="flex flex-wrap items-center gap-2">
             {day.templates.map((tpl, ti) => {
@@ -466,7 +529,7 @@ function DayBlock({
                     'inline-flex max-w-44 items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold transition-colors',
                     selected
                       ? 'bg-primary text-on-primary shadow-[0_4px_12px_rgb(249_115_22_/_0.28)]'
-                      : 'border border-white/70 bg-white/50 text-foreground-secondary hover:bg-white/80 hover:text-foreground',
+                      : 'border border-secondary-300 bg-white text-foreground-secondary shadow-sm hover:border-secondary-400 hover:text-foreground',
                   ].join(' ')}
                 >
                   <span
@@ -474,13 +537,13 @@ function DayBlock({
                       'inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
                       selected
                         ? 'bg-white/25 text-on-primary'
-                        : 'bg-white/70 text-foreground-muted',
+                        : 'bg-secondary-100 text-foreground-muted',
                     ].join(' ')}
                   >
                     {ti + 1}
                   </span>
                   <span className="truncate">
-                    {generateTemplateName(tpl)}
+                    {tpl.templateName || `Template ${ti + 1}`}
                   </span>
                 </button>
               )
@@ -495,7 +558,7 @@ function DayBlock({
                   ? `Max ${MAX_TEMPLATES_PER_DAY} templates per day`
                   : 'Add template'
               }
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-primary/35 bg-primary-muted/40 px-3 py-1.5 text-sm font-semibold text-primary-700 transition-colors hover:bg-primary-muted disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-primary/50 bg-primary-muted/50 px-3 py-1.5 text-sm font-semibold text-primary-700 transition-colors hover:bg-primary-muted disabled:cursor-not-allowed disabled:opacity-40"
             >
               + Template
             </button>
@@ -519,18 +582,23 @@ function DayBlock({
 
           {/* Single editor for selected template */}
           {activeTpl ? (
-            <div className="mt-4 rounded-2xl border border-white/60 bg-white/45 p-4 sm:p-5">
-              <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="mt-4 rounded-2xl border border-secondary-300 bg-white p-4 shadow-sm sm:p-5">
+              <div className="mb-5 flex items-center justify-between gap-2 border-b border-secondary-200 pb-4">
                 <div>
                   <p className="text-sm font-semibold text-foreground">
                     Template {activeIndex + 1}
-                    {' · '}
-                    {generateTemplateName(activeTpl)}
+                    {activeTpl.templateName
+                      ? ` · ${activeTpl.templateName}`
+                      : ''}
                   </p>
-                  <p className="text-xs text-foreground-muted">
+                  <p className="mt-0.5 text-xs text-foreground-muted">
                     Belongs to Day {dayIndex + 1}
-                    {activeTpl.sendTime
-                      ? ` · sends at ${activeTpl.sendTime}`
+                    {formatTemplateSchedule(activeTpl)
+                      ? ` · ${
+                          activeTpl.timingType === 'delayed'
+                            ? `sends ${formatTemplateSchedule(activeTpl)} after previous`
+                            : `sends at ${formatTemplateSchedule(activeTpl)}`
+                        }`
                       : ''}
                   </p>
                 </div>
@@ -538,7 +606,7 @@ function DayBlock({
                   <button
                     type="button"
                     onClick={() => onRemoveTemplate(activeIndex)}
-                    className="rounded-full px-2.5 py-1 text-xs font-semibold text-danger-700 hover:bg-danger-muted/60"
+                    className="rounded-full border border-border-danger bg-danger-muted/30 px-2.5 py-1 text-xs font-semibold text-danger-700 hover:bg-danger-muted/60"
                   >
                     Remove
                   </button>
@@ -548,6 +616,7 @@ function DayBlock({
               <TemplateFields
                 key={activeTpl.clientId}
                 template={activeTpl}
+                dayIndex={dayIndex}
                 onChange={(patch) =>
                   onUpdateTemplate(activeTpl.clientId, patch)
                 }
@@ -560,87 +629,174 @@ function DayBlock({
   )
 }
 
-function TemplateFields({ template, onChange }) {
-  const autoName = generateTemplateName(template)
-  const maxVars = maxVariablesForTemplate(template)
-  const varHint = template.cardEnabled
-    ? 'Carousel requires exactly 1 body variable.'
-    : template.headerEnabled
-      ? 'Image/video header: max 1 body variable.'
-      : 'Text message: first variable fills the TEXT header title; add a second for the body.'
+function TemplateFields({ template, dayIndex = 0, onChange }) {
+  const [query, setQuery] = useState(template.templateName || '')
+  const [resolving, setResolving] = useState(false)
+  const allowDelay = dayIndex === 0
+  const timingType =
+    allowDelay && template.timingType === 'delayed' ? 'delayed' : 'fixed'
 
-  const toggleVariablePreset = (value) => {
-    onChange((current) => {
-      const list = current.variables ?? []
-      if (list.includes(value)) {
-        return { variables: list.filter((v) => v !== value) }
-      }
-      const limit = maxVariablesForTemplate(current)
-      if (list.length >= limit) return {}
-      return { variables: [...list, value] }
-    })
+  // Day 2+ cannot keep a delayed schedule if data was loaded that way.
+  useEffect(() => {
+    if (!allowDelay && template.timingType === 'delayed') {
+      onChange({ timingType: 'fixed', sendTime: template.sendTime || '10:00' })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- coerce once when day forbids delay
+  }, [allowDelay, template.timingType])
+
+  // Edit mode: rehydrate slots from DoubleTick when we already have a name
+  useEffect(() => {
+    const name = String(template.templateName || '').trim()
+    if (!name) return undefined
+    if ((template.variableSlots ?? []).length > 0) return undefined
+
+    let cancelled = false
+    setResolving(true)
+    resolveTemplates([name], { status: 'ALL' })
+      .then((map) => {
+        if (cancelled) return
+        const dt = map?.[name]
+        if (!dt) return
+        onChange((current) => applyWhatsAppTemplate(current, dt))
+      })
+      .finally(() => {
+        if (!cancelled) setResolving(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+    // Only rehydrate when name is set without slots
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [template.clientId, template.templateName])
+
+  const selectTemplate = (dt) => {
+    setQuery(dt.name || '')
+    onChange((current) => applyWhatsAppTemplate(current, dt))
   }
 
-  const addCustomVariable = (raw) => {
-    const value = raw.trim()
-    if (!value) return
-    onChange((current) => {
-      const list = current.variables ?? []
-      if (list.includes(value)) return {}
-      const limit = maxVariablesForTemplate(current)
-      if (list.length >= limit) return {}
-      return { variables: [...list, value] }
-    })
-  }
-
-  const enableCards = () => {
-    const cards =
-      (template.cards?.length ?? 0) < MIN_CARDS
-        ? [
-            ...(template.cards ?? []),
-            ...Array.from(
-              { length: MIN_CARDS - (template.cards?.length ?? 0) },
-              () => createEmptyCard(),
-            ),
-          ]
-        : template.cards
+  const clearTemplate = () => {
+    setQuery('')
     onChange({
-      cardEnabled: true,
-      cards,
-      headerEnabled: false,
-      headerUrl: '',
-      buttonsEnabled: false,
-      buttons: [],
-      variables: (template.variables ?? []).slice(0, 1),
+      ...createEmptyTemplate(),
+      clientId: template.clientId,
+      timingType,
+      sendTime: template.sendTime || '10:00',
+      delayMinutes: template.delayMinutes ?? 60,
     })
   }
 
-  const disableCards = () => {
+  const setTimingType = (next) => {
+    if (next === 'delayed' && !allowDelay) return
     onChange({
-      cardEnabled: false,
-      buttonsEnabled: true,
-      buttons:
-        (template.buttons?.length ?? 0) > 0
-          ? template.buttons
-          : [createEmptyButton('quick_reply')],
+      timingType: next,
+      ...(next === 'delayed'
+        ? { delayMinutes: Number(template.delayMinutes) >= 0 ? Number(template.delayMinutes) : 60 }
+        : { sendTime: template.sendTime || '10:00' }),
     })
   }
+
+  const setVariableAt = (index, value) => {
+    onChange((current) => {
+      const next = [...(current.variables ?? [])]
+      while (next.length <= index) next.push('')
+      next[index] = value
+      return { variables: next }
+    })
+  }
+
+  const setAskVarAt = (index, askKey) => {
+    onChange((current) => {
+      const nextAsk = [...(current.askVars ?? [])]
+      const nextVars = [...(current.variables ?? [])]
+      while (nextAsk.length <= index) nextAsk.push(null)
+      while (nextVars.length <= index) nextVars.push('')
+      nextAsk[index] = askKey
+      if (askKey) nextVars[index] = ''
+      return { askVars: nextAsk, variables: nextVars }
+    })
+  }
+
+  const hasSelection = Boolean(String(template.templateName || '').trim())
+  const slots = template.variableSlots ?? []
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field
-          label="Template name"
-          hint="Generated automatically from header, buttons, and variables."
-        >
-          <input
-            value={autoName}
-            readOnly
-            className={`${inputClass} cursor-default bg-white/40 text-foreground-secondary`}
-          />
-        </Field>
-        <Field label="Send time">
-          <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-col gap-6">
+      <FormSection title="WhatsApp template">
+        <TemplateNamePicker
+          value={query}
+          selectedName={template.templateName}
+          onQueryChange={setQuery}
+          onSelect={selectTemplate}
+          onClear={clearTemplate}
+          disabled={resolving}
+          inputClass={inputClass}
+        />
+      </FormSection>
+
+      <FormSection
+        title="Send timing"
+        hint={
+          allowDelay
+            ? 'Fixed clock time on day 1, or delay after enrollment / the previous template.'
+            : 'From day 2, the first (and every) template must use a fixed send time.'
+        }
+      >
+        {allowDelay ? (
+          <div className="mb-3 flex flex-wrap gap-2">
+            <Chip
+              active={timingType === 'fixed'}
+              onClick={() => setTimingType('fixed')}
+              compact
+            >
+              Fixed time
+            </Chip>
+            <Chip
+              active={timingType === 'delayed'}
+              onClick={() => setTimingType('delayed')}
+              compact
+            >
+              Delay after previous
+            </Chip>
+          </div>
+        ) : null}
+
+        {timingType === 'delayed' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {DELAY_PRESETS.map((p) => (
+              <Chip
+                key={p.minutes}
+                active={Number(template.delayMinutes) === p.minutes}
+                onClick={() => onChange({ delayMinutes: p.minutes })}
+                compact
+              >
+                {p.label}
+              </Chip>
+            ))}
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-foreground-muted">
+              Custom
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={
+                  Number.isFinite(Number(template.delayMinutes))
+                    ? Number(template.delayMinutes)
+                    : 60
+                }
+                onChange={(e) =>
+                  onChange({
+                    delayMinutes: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                  })
+                }
+                className={`${inputClass} w-[6.5rem]`}
+                aria-label="Delay in minutes"
+              />
+              <span>min</span>
+            </label>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
             {TIME_PRESETS.map((t) => (
               <Chip
                 key={t}
@@ -653,352 +809,309 @@ function TemplateFields({ template, onChange }) {
             ))}
             <input
               type="time"
-              value={template.sendTime}
+              value={template.sendTime || '10:00'}
               onChange={(e) => onChange({ sendTime: e.target.value })}
-              className={`${inputClass} w-[7.5rem]`}
+              className={`${inputClass} w-[8rem]`}
               aria-label="Custom send time"
             />
           </div>
-        </Field>
-      </div>
+        )}
+      </FormSection>
 
-      <Divider label="Message type" />
-
-      <div className="flex flex-wrap gap-2">
-        <Chip
-          active={template.headerEnabled}
-          disabled={template.cardEnabled}
-          onClick={() => {
-            if (template.cardEnabled) return
-            const next = !template.headerEnabled
-            onChange({
-              headerEnabled: next,
-              variables: next
-                ? (template.variables ?? []).slice(0, 1)
-                : template.variables,
-            })
-          }}
-        >
-          Header
-        </Chip>
-        <Chip
-          active={template.cardEnabled}
-          onClick={() => {
-            if (template.cardEnabled) disableCards()
-            else enableCards()
-          }}
-        >
-          Cards
-        </Chip>
-      </div>
-      {template.cardEnabled ? (
-        <p className="text-xs text-foreground-muted">
-          Cards use a carousel template. Header and buttons are turned off.
-        </p>
+      {resolving ? (
+        <p className="text-sm text-foreground-muted">Loading template fields…</p>
       ) : null}
 
-      {template.headerEnabled || template.cardEnabled ? (
-        <div className="flex flex-col overflow-hidden rounded-2xl border border-border-strong bg-background-elevated/70">
-          {template.headerEnabled && !template.cardEnabled ? (
-            <Panel title="Header">
-              <div className="flex flex-col gap-4">
-                <Field
-                  label="Type"
-                  hint="WhatsApp header media — image or video."
-                >
-                  <div
-                    role="tablist"
-                    aria-label="Header media type"
-                    className="flex flex-wrap gap-1.5"
-                  >
-                    {HEADER_MEDIA_TYPES.map((t) => {
-                      const active = template.headerType === t.value
-                      return (
-                        <button
-                          key={t.value}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() =>
-                            onChange({
-                              headerType: t.value,
-                              headerUrl:
-                                template.headerType === t.value
-                                  ? template.headerUrl
-                                  : '',
-                            })
+      {!hasSelection ? (
+        <p className="rounded-xl border border-dashed border-secondary-300 bg-background-muted/50 px-4 py-8 text-center text-sm text-foreground-muted">
+          Select a template to fill variables, header media, and buttons.
+        </p>
+      ) : (
+        <>
+          {slots.length > 0 ? (
+            <FormSection
+              title="Template variables"
+              hint="Type a fixed value, or map the slot to lead data filled when the drip runs."
+            >
+              <div className="flex flex-col gap-3">
+                {slots.map((slot, index) => {
+                  const askKey = template.askVars?.[index] ?? null
+                  const fromLead = isLeadAskField(askKey)
+                  return (
+                    <div
+                      key={`${slot.scope}-${slot.key}-${index}`}
+                      className="rounded-xl border border-secondary-300 bg-background-muted/40 p-3.5 sm:p-4"
+                    >
+                      <Field label={slot.label}>
+                        <input
+                          value={fromLead ? '' : (template.variables?.[index] ?? '')}
+                          onChange={(e) => setVariableAt(index, e.target.value)}
+                          placeholder={
+                            fromLead
+                              ? `Filled from ${askKey} at send time`
+                              : `Value for {{${slot.key}}}`
                           }
-                          className={[
-                            'h-9 rounded-full px-3.5 text-sm font-semibold transition-colors',
-                            active
-                              ? 'bg-primary text-on-primary shadow-[0_4px_12px_rgb(249_115_22_/_0.28)]'
-                              : 'bg-white/50 text-foreground-secondary hover:bg-white/75 hover:text-foreground',
-                          ].join(' ')}
+                          disabled={fromLead}
+                          className={`${inputClass} disabled:cursor-not-allowed disabled:bg-secondary-100 disabled:opacity-80`}
+                        />
+                      </Field>
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-secondary-200 pt-3">
+                        <span className="mr-1 text-[0.7rem] font-semibold tracking-wide text-foreground-muted uppercase">
+                          From lead
+                        </span>
+                        <Chip
+                          compact
+                          active={!fromLead}
+                          onClick={() => setAskVarAt(index, null)}
                         >
-                          {t.label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </Field>
-
-                <MediaUrlField
-                  key={`${template.clientId}-${template.headerType}`}
-                  value={template.headerUrl}
-                  onChange={(next) => onChange({ headerUrl: next })}
-                  mediaType={
-                    template.headerType === 'video' ? 'video' : 'image'
-                  }
-                  kind="header"
-                  inputClass={inputClass}
-                />
+                          Fixed value
+                        </Chip>
+                        {LEAD_ASK_FIELDS.map((field) => (
+                          <Chip
+                            key={field.value}
+                            compact
+                            active={askKey === field.value}
+                            onClick={() => setAskVarAt(index, field.value)}
+                          >
+                            {field.label}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
-            </Panel>
+            </FormSection>
+          ) : (
+            <p className="rounded-xl border border-secondary-200 bg-background-muted/30 px-3 py-2.5 text-xs text-foreground-muted">
+              This template has no body/header variables.
+            </p>
+          )}
+
+          {template.headerEnabled && !template.cardEnabled ? (
+            <FormSection
+              title="Header media"
+              hint={`Override the ${template.headerType || 'image'} URL used when sending this step.`}
+            >
+              <MediaUrlField
+                key={`${template.clientId}-${template.headerType}`}
+                value={template.headerUrl}
+                onChange={(next) => onChange({ headerUrl: next })}
+                mediaType={
+                  template.headerType === 'video' ? 'video' : 'image'
+                }
+                kind="header"
+                inputClass={inputClass}
+              />
+            </FormSection>
           ) : null}
 
           {template.cardEnabled ? (
-            <Panel title={`Cards · ${template.cards.length} of ${MAX_CARDS}`}>
+            <FormSection title={`Cards · ${template.cards?.length ?? 0}`}>
               <CardsEditor
-                cards={template.cards}
+                cards={template.cards ?? []}
                 onChange={(cards) => onChange({ cards })}
               />
-            </Panel>
+            </FormSection>
           ) : null}
-        </div>
-      ) : null}
 
-      <Divider label="Body variables" />
-      <p className="text-xs text-foreground-muted">{varHint}</p>
-
-      <div>
-        <div className="flex flex-wrap gap-2">
-          {VARIABLE_PRESETS.map((value) => {
-            const active = template.variables.includes(value)
-            const blocked =
-              !active && (template.variables?.length ?? 0) >= maxVars
-            return (
-              <Chip
-                key={value}
-                active={active}
-                disabled={blocked}
-                onClick={() => toggleVariablePreset(value)}
-              >
-                {value}
-              </Chip>
-            )
-          })}
-        </div>
-        {template.variables.length > 0 ? (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {template.variables.map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() =>
-                  onChange((current) => ({
-                    variables: (current.variables ?? []).filter(
-                      (v) => v !== value,
-                    ),
-                  }))
+          {!template.cardEnabled && (template.buttons?.length ?? 0) > 0 ? (
+            <FormSection
+              title="Buttons"
+              hint="Labels come from the template. You can override URL button links."
+            >
+              <ButtonsEditor
+                buttons={template.buttons ?? []}
+                onChange={(buttons) =>
+                  onChange({ buttons, buttonsEnabled: true })
                 }
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background-elevated px-3 py-1.5 text-sm font-medium text-foreground shadow-sm"
-                title="Tap to remove"
-              >
-                {value}
-                <span className="text-foreground-muted">×</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <VariableAdd
-          onAdd={addCustomVariable}
-          disabled={(template.variables?.length ?? 0) >= maxVars}
-        />
-      </div>
-
-      {!template.cardEnabled ? (
-        <>
-          <Divider label="Buttons · required (max 2)" />
-          <ButtonsEditor
-            buttons={template.buttons ?? []}
-            onChange={(buttons) => onChange({ buttons, buttonsEnabled: true })}
-          />
+              />
+            </FormSection>
+          ) : null}
         </>
-      ) : null}
+      )}
     </div>
   )
 }
 
 function CardsEditor({ cards, onChange }) {
-  const atMax = cards.length >= MAX_CARDS
-  const atMin = cards.length <= MIN_CARDS
-
-  const addCard = () => {
-    if (atMax) return
-    onChange([...cards, createEmptyCard()])
-  }
+  const scrollerRef = useRef(null)
+  const [active, setActive] = useState(0)
+  const total = cards.length
 
   const patch = (id, next) => {
     onChange(cards.map((c) => (c.clientId === id ? { ...c, ...next } : c)))
   }
 
-  const remove = (id) => {
-    if (atMin) return
-    onChange(cards.filter((c) => c.clientId !== id))
+  const syncActiveFromScroll = () => {
+    const el = scrollerRef.current
+    if (!el || total === 0) return
+    const slide = el.querySelector('[data-card-slide]')
+    if (!slide) return
+    const slideWidth = slide.getBoundingClientRect().width
+    const gap = 12
+    const index = Math.round(el.scrollLeft / (slideWidth + gap))
+    setActive(Math.min(Math.max(0, index), total - 1))
+  }
+
+  const goTo = (index) => {
+    const el = scrollerRef.current
+    if (!el || total === 0) return
+    const next = Math.min(Math.max(0, index), total - 1)
+    const slide = el.querySelectorAll('[data-card-slide]')[next]
+    if (!slide) return
+    el.scrollTo({ left: slide.offsetLeft, behavior: 'smooth' })
+    setActive(next)
+  }
+
+  useEffect(() => {
+    setActive((prev) => Math.min(prev, Math.max(0, total - 1)))
+  }, [total])
+
+  if (total === 0) {
+    return (
+      <p className="text-xs text-foreground-muted">No cards on this template.</p>
+    )
   }
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-foreground-muted">
-          Min {MIN_CARDS} · max {MAX_CARDS} · each card needs image or video
+          Swipe cards · override media URLs and body text
         </p>
-        <button
-          type="button"
-          onClick={addCard}
-          disabled={atMax}
-          className="text-sm font-semibold text-primary-700 hover:text-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          + Add card
-        </button>
+        <p className="shrink-0 text-xs font-semibold text-foreground-secondary">
+          Card {active + 1} / {total}
+        </p>
       </div>
 
-      {cards.map((card, index) => (
-        <div
-          key={card.clientId}
-          className="rounded-xl border border-border bg-background-elevated p-3 shadow-sm"
-        >
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold tracking-wide text-foreground-muted uppercase">
-              Card {index + 1}
-            </p>
+      <div className="relative">
+        {total > 1 ? (
+          <>
             <button
               type="button"
-              onClick={() => remove(card.clientId)}
-              disabled={atMin}
-              className="text-xs font-semibold text-danger-700 disabled:cursor-not-allowed disabled:opacity-40"
+              aria-label="Previous card"
+              disabled={active <= 0}
+              onClick={() => goTo(active - 1)}
+              className="
+                absolute top-1/2 left-0 z-10 flex size-8 -translate-x-1 -translate-y-1/2
+                items-center justify-center rounded-full border border-secondary-300
+                bg-white text-foreground shadow-sm transition-colors
+                hover:bg-secondary-50 disabled:cursor-not-allowed disabled:opacity-35
+              "
             >
-              Remove
+              <ChevronLeftIcon className="size-4" />
             </button>
-          </div>
-
-          <div className="mb-3 flex flex-wrap gap-1.5">
-            {HEADER_MEDIA_TYPES.map((t) => {
-              const active = (card.mediaType || 'image') === t.value
-              return (
-                <Chip
-                  key={t.value}
-                  active={active}
-                  compact
-                  onClick={() =>
-                    patch(card.clientId, {
-                      mediaType: t.value,
-                      url: active ? card.url : '',
-                    })
-                  }
-                >
-                  {t.label}
-                </Chip>
-              )
-            })}
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <MediaUrlField
-              key={`${card.clientId}-${card.mediaType || 'image'}`}
-              value={card.url}
-              onChange={(next) => patch(card.clientId, { url: next })}
-              mediaType={card.mediaType === 'video' ? 'video' : 'image'}
-              kind="header"
-              inputClass={inputClass}
-            />
-            <Field
-              label="Body"
-              hint="Sent as the card body placeholder on DoubleTick."
+            <button
+              type="button"
+              aria-label="Next card"
+              disabled={active >= total - 1}
+              onClick={() => goTo(active + 1)}
+              className="
+                absolute top-1/2 right-0 z-10 flex size-8 translate-x-1 -translate-y-1/2
+                items-center justify-center rounded-full border border-secondary-300
+                bg-white text-foreground shadow-sm transition-colors
+                hover:bg-secondary-50 disabled:cursor-not-allowed disabled:opacity-35
+              "
             >
-              <input
-                value={card.body}
-                onChange={(e) =>
-                  patch(card.clientId, { body: e.target.value })
-                }
-                placeholder="Your journey begins today"
-                className={inputClass}
-              />
-            </Field>
-          </div>
+              <ChevronRightIcon className="size-4" />
+            </button>
+          </>
+        ) : null}
+
+        <div
+          ref={scrollerRef}
+          onScroll={syncActiveFromScroll}
+          className="
+            flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth
+            pb-1 [-ms-overflow-style:none] [scrollbar-width:none]
+            [&::-webkit-scrollbar]:hidden
+          "
+        >
+          {cards.map((card, index) => (
+            <div
+              key={card.clientId}
+              data-card-slide
+              className="
+                w-[min(100%,22rem)] shrink-0 snap-start rounded-xl border
+                border-secondary-300 bg-white p-3.5 shadow-sm
+                sm:w-[min(88%,24rem)]
+              "
+            >
+              <p className="mb-3 text-xs font-semibold tracking-wide text-foreground-muted uppercase">
+                Card {index + 1}
+                {' · '}
+                {card.mediaType === 'video' ? 'Video' : 'Image'}
+              </p>
+
+              <div className="flex flex-col gap-3">
+                <MediaUrlField
+                  key={`${card.clientId}-${card.mediaType || 'image'}`}
+                  value={card.url}
+                  onChange={(next) => patch(card.clientId, { url: next })}
+                  mediaType={card.mediaType === 'video' ? 'video' : 'image'}
+                  kind="header"
+                  inputClass={inputClass}
+                />
+                <Field label="Body override">
+                  <input
+                    value={card.body}
+                    onChange={(e) =>
+                      patch(card.clientId, { body: e.target.value })
+                    }
+                    placeholder="Optional card body value"
+                    className={inputClass}
+                  />
+                </Field>
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
+      </div>
+
+      {total > 1 ? (
+        <div className="flex items-center justify-center gap-1.5">
+          {cards.map((card, index) => (
+            <button
+              key={card.clientId}
+              type="button"
+              aria-label={`Go to card ${index + 1}`}
+              aria-current={index === active ? 'true' : undefined}
+              onClick={() => goTo(index)}
+              className={[
+                'size-2 rounded-full transition-all',
+                index === active
+                  ? 'w-5 bg-primary'
+                  : 'bg-secondary-300 hover:bg-secondary-400',
+              ].join(' ')}
+            />
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 }
 
 function ButtonsEditor({ buttons, onChange }) {
-  const hasVisitSite = buttons.some((b) => b.type === 'url')
-  const atMax = buttons.length >= MAX_BUTTONS || hasVisitSite
-
-  const addButton = () => {
-    if (atMax) return
-    onChange([...buttons, createEmptyButton('quick_reply')])
-  }
-
   const patch = (id, next) => {
-    const updated = buttons.map((b) =>
-      b.clientId === id ? { ...b, ...next } : b,
+    onChange(
+      buttons.map((b) => (b.clientId === id ? { ...b, ...next } : b)),
     )
-    // Visit site can only exist alone
-    if (next.type === 'url') {
-      onChange(updated.filter((b) => b.clientId === id))
-      return
-    }
-    onChange(updated)
-  }
-
-  const remove = (id) => {
-    const next = buttons.filter((b) => b.clientId !== id)
-    onChange(next.length > 0 ? next : [createEmptyButton('quick_reply')])
   }
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-foreground-muted">
-          At least 1 required · Visit site = only 1 button
-        </p>
-        <button
-          type="button"
-          onClick={addButton}
-          disabled={atMax}
-          className="text-sm font-semibold text-primary-700 hover:text-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          + Add button
-        </button>
-      </div>
-
-      {buttons.map((btn) => (
+      {buttons.map((btn, index) => (
         <div
           key={btn.clientId}
-          className="rounded-xl border border-white/60 bg-white/55 p-3"
+          className="rounded-xl border border-secondary-300 bg-white p-3.5 shadow-sm"
         >
-          <div className="flex flex-wrap items-center gap-2">
-            {BUTTON_TYPES.map((t) => (
-              <Chip
-                key={t.value}
-                active={btn.type === t.value}
-                onClick={() => patch(btn.clientId, { type: t.value })}
-                compact
-              >
-                {t.label}
-              </Chip>
-            ))}
-            <button
-              type="button"
-              onClick={() => remove(btn.clientId)}
-              className="ml-auto text-xs font-semibold text-danger-700"
-            >
-              Remove
-            </button>
-          </div>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <p className="mb-2 text-[11px] font-semibold tracking-wide text-foreground-muted uppercase">
+            Button {index + 1}
+            {' · '}
+            {btn.type === 'url' ? 'URL' : 'Quick reply'}
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
             <input
               value={btn.text}
               onChange={(e) => patch(btn.clientId, { text: e.target.value })}
@@ -1009,47 +1122,17 @@ function ButtonsEditor({ buttons, onChange }) {
               <input
                 value={btn.url}
                 onChange={(e) => patch(btn.clientId, { url: e.target.value })}
-                placeholder="https://…"
+                placeholder="https://… (override)"
                 className={inputClass}
               />
-            ) : null}
+            ) : (
+              <p className="flex items-center text-xs text-foreground-muted">
+                Quick reply — no URL override
+              </p>
+            )}
           </div>
         </div>
       ))}
-    </div>
-  )
-}
-
-function VariableAdd({ onAdd, disabled = false }) {
-  const [value, setValue] = useState('')
-  return (
-    <div className="mt-3 flex gap-2">
-      <input
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            if (disabled) return
-            onAdd(value)
-            setValue('')
-          }
-        }}
-        placeholder="Custom value"
-        disabled={disabled}
-        className={inputClass}
-      />
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => {
-          onAdd(value)
-          setValue('')
-        }}
-        className="shrink-0 rounded-full border border-border bg-background-elevated px-4 text-sm font-semibold text-foreground shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        Add
-      </button>
     </div>
   )
 }
@@ -1076,33 +1159,28 @@ function SectionHeading({ step, title, hint }) {
   )
 }
 
-function Panel({ title, children }) {
+function FormSection({ title, hint, children }) {
   return (
-    <div className="p-3.5 sm:p-4">
-      <p className="mb-3 text-xs font-semibold tracking-wide text-foreground-muted uppercase">
-        {title}
-      </p>
+    <section className="rounded-xl border border-secondary-200 bg-background-muted/25 p-3.5 sm:p-4">
+      <div className="mb-3">
+        <h3 className="text-xs font-semibold tracking-wide text-foreground-secondary uppercase">
+          {title}
+        </h3>
+        {hint ? (
+          <p className="mt-1 text-xs leading-relaxed text-foreground-muted">
+            {hint}
+          </p>
+        ) : null}
+      </div>
       {children}
-    </div>
-  )
-}
-
-function Divider({ label }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="h-px flex-1 bg-white/60" />
-      <span className="text-[11px] font-semibold tracking-wide text-foreground-muted uppercase">
-        {label}
-      </span>
-      <span className="h-px flex-1 bg-white/60" />
-    </div>
+    </section>
   )
 }
 
 function Field({ label, hint, children }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-sm font-medium text-foreground-secondary">
+      <span className="mb-1.5 block text-sm font-semibold text-foreground">
         {label}
       </span>
       {children}
@@ -1166,12 +1244,29 @@ function ChevronDownIcon({ className }) {
   )
 }
 
+function ChevronRightIcon({ className }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  )
+}
+
 const inputClass = `
-  w-full rounded-2xl border border-border-strong bg-background-elevated px-3.5 py-2.5
+  w-full rounded-xl border border-secondary-300 bg-white px-3.5 py-2.5
   text-sm text-foreground outline-none shadow-sm
   placeholder:text-foreground-muted
-  hover:border-secondary-300
-  focus:border-border-focus focus:bg-white focus:ring-2 focus:ring-primary/25
+  hover:border-secondary-400
+  focus:border-border-focus focus:ring-2 focus:ring-primary/25
 `
 
 export default DripForm
