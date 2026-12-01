@@ -1,0 +1,145 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum LogStatus {
+  PENDING @map("pending")
+  SENT    @map("sent")
+  FAILED  @map("failed")
+  SKIPPED @map("skipped")
+
+  @@map("log_status")
+}
+
+enum DripStatus {
+  PENDING @map("pending")
+  APPROVED @map("approved")
+  REJECTED @map("rejected")
+  DISABLED @map("disabled")
+
+  @@map("drip_status")
+}
+
+enum DripType {
+  fixed @map("fixed")
+  delayed @map("delayed")
+
+  @@map("drip_type")
+}
+
+enum LeadStatus {
+  send_deck       @map("send_deck")
+  package_deck    @map("package_deck")
+  send_estimation @map("send_estimation")
+
+  @@map("lead_status")
+}
+
+model User {
+  id               String   @id @default(uuid())
+  email            String   @unique
+  password         String
+  role             String   @default("user")
+  refreshTokenHash String?  @map("refresh_token_hash")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  dripsCreated  Drip[] @relation("DripCreatedBy")
+  dripsApproved Drip[] @relation("DripApprovedBy")
+
+  @@map("users")
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  drips Drip[]
+
+  @@map("products")
+}
+
+model Drip {
+  id           String     @id @default(uuid())
+  name         String
+  description  String
+  thumbnail    String
+  productId    String?    @map("product_id")
+  leadStatus   LeadStatus @map("lead_status")
+  status       DripStatus
+  createdById  String     @map("created_by_id")
+  approvedById String?    @map("approved_by_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  product    Product?   @relation(fields: [productId], references: [id])
+  createdBy  User       @relation("DripCreatedBy", fields: [createdById], references: [id])
+  approvedBy User?      @relation("DripApprovedBy", fields: [approvedById], references: [id])
+  steps      DripStep[]
+  logs       DripLog[]
+
+  @@index([productId])
+  @@map("drips")
+}
+
+model DripStep {
+  id           String   @id @default(uuid())
+  dripId       String   @map("drip_id")
+  stepOrder    Int      @map("step_order")
+  type         DripType @default(fixed)
+  delayMinutes Int?     @map("delay_minutes")
+  dayNumber    Int?     @map("day_number")
+  sendTime     DateTime? @map("send_time") @db.Timestamptz(6)
+  templateName String   @map("template_name")
+  header       Json?    @map("header")
+  variables    Json?    @map("variables")
+  /** Parallel to `variables`: null = literal, else lead field key e.g. "customer.name". */
+  askVars      Json?    @map("ask_vars")
+  buttons      Json?    @map("buttons")
+  card         Json?    @map("card")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  drip Drip      @relation(fields: [dripId], references: [id], onDelete: Cascade)
+  logs DripLog[]
+
+  @@unique([dripId, stepOrder])
+  @@map("drip_steps")
+}
+
+model DripLog {
+  id                Int        @id @default(autoincrement())
+  leadId            String     @map("lead_id") @db.VarChar(50)
+  mobile            String     @db.VarChar(20)
+  dripId            String     @map("drip_id")
+  stepId            String     @map("step_id")
+  stepOrder         Int        @map("step_order")
+  templateName      String     @map("template_name") @db.VarChar(150)
+  timezone          String     @db.VarChar(50)
+  status            LogStatus
+  providerMessageId String?    @map("provider_message_id") @db.VarChar(100)
+  error             String?    @db.Text
+  nextStepOrder     Int?       @map("next_step_order")
+  nextRunAt         DateTime?  @map("next_run_at") @db.Timestamptz(6)
+  sentAt            DateTime   @default(now()) @map("sent_at") @db.Timestamptz(6)
+  requestPayload    Json?      @map("request_payload")
+  /** Scheduling meta: dayAnchor, nextRunLocal, adjustments, etc. */
+  meta              Json?      @map("meta")
+
+  drip Drip     @relation(fields: [dripId], references: [id], onDelete: Cascade)
+  step DripStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, dripId, stepOrder])
+  @@map("drip_logs")
+}
