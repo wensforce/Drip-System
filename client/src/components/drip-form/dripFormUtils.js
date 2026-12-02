@@ -50,9 +50,8 @@ export function formatTemplateSchedule(tpl) {
 
 /** Root-level CRM lead status that must match before this drip can send. */
 export const LEAD_STATUSES = [
-  { value: 'send_deck', label: 'Send deck' },
-  { value: 'package_deck', label: 'Package deck' },
-  { value: 'send_estimation', label: 'Send Estimation' },
+  { value: 'deck_sent', label: 'Deck Sent' },
+  { value: 'estimation_approval', label: 'Estimation Approval' },
 ]
 
 export const HEADER_MEDIA_TYPES = [

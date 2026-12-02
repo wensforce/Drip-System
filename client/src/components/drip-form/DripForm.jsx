@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { listProducts } from '../../api/products'
 import { resolveTemplates } from '../../api/templates'
 import { isLeadAskField } from '../../constants/leadAskFields'
 import {
@@ -22,6 +21,7 @@ import {
 } from './dripFormUtils'
 import DripPreviewModal from './DripPreviewModal'
 import MediaUrlField from './MediaUrlField'
+import ProductPicker from './ProductPicker'
 import TemplateNamePicker from './TemplateNamePicker'
 import ThumbnailField from './ThumbnailField'
 
@@ -44,38 +44,14 @@ const DripForm = ({
   const [submitting, setSubmitting] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [previewModel, setPreviewModel] = useState(null)
-  const [products, setProducts] = useState([])
-  const [productsLoading, setProductsLoading] = useState(true)
-  const [productsError, setProductsError] = useState(null)
+  // Display name for the selected product (the form itself only stores the id).
+  const [productName, setProductName] = useState(() =>
+    mode === 'edit' ? (initialDrip?.product?.name ?? '') : '',
+  )
 
   const title = mode === 'edit' ? 'Edit drip' : 'Create drip'
-  const submitLabel = mode === 'edit' ? 'Save changes' : 'Create drip'
+  const submitLabel = mode === 'edit' ? 'Save changes' : 'Submit drip'
   const canPreview = validateForm(form).length === 0
-
-  useEffect(() => {
-    let cancelled = false
-
-    const loadProducts = async () => {
-      setProductsLoading(true)
-      setProductsError(null)
-      try {
-        const data = await listProducts({ page: 1 })
-        if (cancelled) return
-        setProducts(data?.items ?? [])
-      } catch (err) {
-        if (cancelled) return
-        setProducts([])
-        setProductsError(err)
-      } finally {
-        if (!cancelled) setProductsLoading(false)
-      }
-    }
-
-    loadProducts()
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   useEffect(() => {
     if (!canPreview && previewOpen) {
@@ -323,30 +299,29 @@ const DripForm = ({
               className={`${inputClass} resize-none`}
             />
           </Field>
-          <Field
-            label="Product"
-            hint="Which product this campaign is for."
-          >
-            <select
+          {/* Not a <Field>: that wraps a <label>, which clashes with the option buttons. */}
+          <div className="block">
+            <span className="mb-1.5 block text-sm font-semibold text-foreground">
+              Product
+            </span>
+            <ProductPicker
               value={form.productId}
-              onChange={(e) => updateBasics('productId', e.target.value)}
-              disabled={submitting || productsLoading}
-              className={inputClass}
-            >
-              <option value="">
-                {productsLoading
-                  ? 'Loading products…'
-                  : productsError
-                    ? 'Failed to load products'
-                    : 'Select a product'}
-              </option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+              selectedName={form.productId ? productName : ''}
+              disabled={submitting}
+              inputClass={inputClass}
+              onSelect={(product) => {
+                setProductName(product.name)
+                updateBasics('productId', product.id)
+              }}
+              onClear={() => {
+                setProductName('')
+                updateBasics('productId', '')
+              }}
+            />
+            <span className="mt-1.5 block text-xs text-foreground-muted">
+              Which product this campaign is for. Type to search.
+            </span>
+          </div>
           <Field
             label="Lead status"
             hint="Drip only sends when the lead’s status matches this value."

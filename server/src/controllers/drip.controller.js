@@ -101,11 +101,15 @@ export const createDrip = async (req, res) => {
   }
 };
 
-const buildListWhere = ({ status, tag, search, product }) => {
+const buildListWhere = ({ status, tag, search, product, leadStatus }) => {
   const where = {};
 
   if (status) {
     where.status = status;
+  }
+
+  if (leadStatus) {
+    where.leadStatus = leadStatus;
   }
 
   const productName = product?.trim();
@@ -128,7 +132,7 @@ const buildListWhere = ({ status, tag, search, product }) => {
 };
 
 const listDripsWithFilters = async (req, res, { status } = {}) => {
-  const { tag, search, product } = req.query;
+  const { tag, search, product, leadStatus } = req.query;
   const page = Math.max(1, Number(req.query.page) || 1);
   const skip = (page - 1) * PAGE_SIZE;
 
@@ -137,6 +141,7 @@ const listDripsWithFilters = async (req, res, { status } = {}) => {
     tag,
     search,
     product,
+    leadStatus,
   });
 
   const [items, total] = await Promise.all([

@@ -36,9 +36,8 @@ enum DripType {
 }
 
 enum LeadStatus {
-  send_deck       @map("send_deck")
-  package_deck    @map("package_deck")
-  send_estimation @map("send_estimation")
+  deck_sent           @map("deck_sent")
+  estimation_approval @map("estimation_approval")
 
   @@map("lead_status")
 }

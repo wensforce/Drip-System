@@ -20,7 +20,7 @@ export const getDripPreviewValidator = [
 ];
 
 const DRIP_STATUSES = ["PENDING", "APPROVED", "REJECTED", "DISABLED"];
-const LEAD_STATUSES = ["send_deck", "package_deck", "send_estimation", "deck_sent"];
+const LEAD_STATUSES = ["deck_sent", "estimation_approval"];
 
 const dayAnchorValidator = body("dayAnchor")
   .optional({ values: "null" })
@@ -211,6 +211,10 @@ const listFilterValidators = [
     .withMessage("product must be a string")
     .isLength({ min: 1, max: 200 })
     .withMessage("product must be 1–200 characters"),
+  query("leadStatus")
+    .optional()
+    .isIn(LEAD_STATUSES)
+    .withMessage(`leadStatus must be one of: ${LEAD_STATUSES.join(", ")}`),
   query("page")
     .optional()
     .isInt({ min: 1 })

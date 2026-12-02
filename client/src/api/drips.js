@@ -1,10 +1,17 @@
 import api from './client'
 
-export const listDrips = async ({ page = 1, status, search, product } = {}) => {
+export const listDrips = async ({
+  page = 1,
+  status,
+  search,
+  product,
+  leadStatus,
+} = {}) => {
   const params = { page }
   if (status) params.status = status
   if (search?.trim()) params.search = search.trim()
   if (product?.trim()) params.product = product.trim()
+  if (leadStatus?.trim()) params.leadStatus = leadStatus.trim()
 
   const { data } = await api.get('/drips', { params })
   return data?.data

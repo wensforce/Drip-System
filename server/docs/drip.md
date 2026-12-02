@@ -172,7 +172,7 @@ Create a drip with nested steps. Status is always set to `PENDING`. `createdById
 | `description` | string | yes | — |
 | `thumbnail` | string | yes | Image URL (see [Upload API](./upload.md)) |
 | `productId` | UUID | yes | Existing product id (see [Products API](./products.md)) |
-| `leadStatus` | string | yes | `send_deck` \| `package_deck` \| `send_estimation` \| `deck_sent` |
+| `leadStatus` | string | yes | `deck_sent` \| `estimation_approval` |
 | `steps` | array | yes | Min 1 step; see step rules above |
 
 ```json
@@ -181,7 +181,7 @@ Create a drip with nested steps. Status is always set to `PENDING`. `createdById
   "description": "Onboarding messages for new leads",
   "thumbnail": "https://cdn.example.com/images/welcome-drip.png",
   "productId": "550e8400-e29b-41d4-a716-446655440000",
-  "leadStatus": "send_deck",
+  "leadStatus": "deck_sent",
   "steps": [
     {
       "stepOrder": 1,
@@ -246,12 +246,13 @@ List drips (all statuses) with optional filters. Page size is fixed at **20**.
 | Param | Type | Required | Notes |
 |-------|------|----------|--------|
 | `status` | string | no | `PENDING` \| `APPROVED` \| `REJECTED` \| `DISABLED` |
+| `leadStatus` | string | no | `deck_sent` \| `estimation_approval` |
 | `product` | string | no | **Exact** product name (case-insensitive). Returns only drips for that product. Separate from `search`. |
 | `search` | string | no | Case-insensitive **contains** match on drip `name` / `description` |
 | `tag` | string | no | Same text search as `search` (no separate tag column yet) |
 | `page` | integer | no | `>= 1`, default `1` |
 
-Example: `GET /api/v1/drips?product=Force%20CRM&status=APPROVED`
+Example: `GET /api/v1/drips?product=Force%20CRM&status=APPROVED&leadStatus=deck_sent`
 
 ### Success (`200`)
 
@@ -285,6 +286,7 @@ Use this for the **picker** (name / thumbnail / description). Call [`/:id/previe
 
 | Param | Type | Required | Notes |
 |-------|------|----------|--------|
+| `leadStatus` | string | no | `deck_sent` \| `estimation_approval` |
 | `product` | string | no | Exact product name (case-insensitive) |
 | `search` | string | no | Name / description contains |
 | `tag` | string | no | Same as search fallback |
@@ -342,7 +344,7 @@ External **WhatsApp-style preview** for one **APPROVED** drip. API key only.
       "name": "Welcome Drip",
       "description": "Onboarding messages for new leads",
       "thumbnail": "https://cdn.example.com/images/welcome-drip.png",
-      "leadStatus": "send_deck",
+      "leadStatus": "deck_sent",
       "status": "APPROVED",
       "stepCount": 4,
       "dayCount": 2
@@ -661,7 +663,7 @@ Send the **next** WhatsApp template step for an **APPROVED** drip via DoubleTick
   "dripId": "e69c03b9-5528-4f9b-afe0-1e7e485d4818",
   "mobile": "+919999999999",
   "leadId": "lead_123",
-  "leadStatus": "send_deck",
+  "leadStatus": "deck_sent",
   "lastStepOrder": 1,
   "timezone": "Asia/Kolkata",
   "language": "en",
@@ -780,7 +782,7 @@ Calculate when the **next** step should run (no send, no log). Use on **lead sta
 {
   "dripId": "e69c03b9-5528-4f9b-afe0-1e7e485d4818",
   "leadId": "lead_123",
-  "leadStatus": "send_deck",
+  "leadStatus": "deck_sent",
   "timezone": "Asia/Kolkata",
   "lastStepOrder": 0,
   "dayAnchor": null,

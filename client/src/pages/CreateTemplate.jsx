@@ -322,6 +322,31 @@ const CreateTemplate = () => {
         </Link>
       </header>
 
+      {/* Disclaimer */}
+      <aside
+        role="note"
+        aria-label="Template registration disclaimer"
+        className="flex gap-3 rounded-2xl border border-border-alert bg-alert-muted/50 px-4 py-3.5"
+      >
+        <InfoIcon className="mt-0.5 size-5 shrink-0 text-alert-700" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-alert-700">
+            Disclaimer on template registration
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-foreground-secondary">
+            Approval is handled by Meta — it can take between{' '}
+            <strong className="font-semibold text-foreground">30&nbsp;minutes</strong>{' '}
+            to{' '}
+            <strong className="font-semibold text-foreground">several hours</strong>{' '}
+            (in some cases a day or more), and the template can also be{' '}
+            <strong className="font-semibold text-foreground">declined or rejected</strong>{' '}
+            by Meta. Until it is approved, it stays{' '}
+            <strong className="font-semibold text-foreground">PENDING</strong> and
+            cannot be used in a drip.
+          </p>
+        </div>
+      </aside>
+
       {/* Type */}
       <section className="liquid-glass rounded-[1.5rem] p-4 sm:p-5">
         <h2 className="text-sm font-semibold text-foreground">Template type</h2>
@@ -716,6 +741,25 @@ const CreateTemplate = () => {
         </Link>
       </div>
     </form>
+  )
+}
+
+function InfoIcon({ className }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 11v5" />
+      <path d="M12 8h.01" />
+    </svg>
   )
 }
 

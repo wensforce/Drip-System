@@ -205,18 +205,18 @@ const DripDetail = () => {
   const templateCount = steps.length
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 sm:gap-5">
-      {/* Top bar */}
-      <div className="liquid-glass flex items-center justify-between gap-3 rounded-full px-2 py-2 pl-3 sm:px-2.5">
+    <div className="mx-auto flex w-full min-w-0 max-w-2xl flex-col gap-4 sm:gap-5">
+      {/* Top bar — stacks on mobile (pill shape only once it fits on one row) */}
+      <div className="liquid-glass flex flex-col gap-2 rounded-[1.75rem] p-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:rounded-full sm:py-2 sm:pr-2.5 sm:pl-3">
         <Link
           to="/drips"
-          className="inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-sm font-medium text-foreground-secondary transition-colors hover:bg-white/50 hover:text-foreground"
+          className="inline-flex w-fit items-center gap-1 rounded-full px-2 py-1.5 text-sm font-medium text-foreground-secondary transition-colors hover:bg-white/50 hover:text-foreground"
         >
           <ChevronLeftIcon className="size-4" />
           Back
         </Link>
 
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
           {(drip.steps?.length ?? 0) > 0 ? (
             <GhostButton
               disabled={isBusy}
@@ -372,7 +372,7 @@ const DripDetail = () => {
         </div>
 
         <div className="px-2.5 pt-4 pb-3 sm:px-4 sm:pt-5 sm:pb-4">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-foreground-muted">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-muted">
             <span>
               {days.length} day{days.length === 1 ? '' : 's'}
             </span>
@@ -401,20 +401,20 @@ const DripDetail = () => {
             {drip.createdBy?.email ? (
               <>
                 <span aria-hidden>·</span>
-                <span className="truncate">{drip.createdBy.email}</span>
+                <span className="max-w-full truncate">{drip.createdBy.email}</span>
               </>
             ) : null}
           </div>
 
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] text-foreground sm:text-3xl">
             {drip.name}
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-foreground-secondary sm:text-[0.95rem]">
+          <p className="mt-2 text-sm leading-relaxed [overflow-wrap:anywhere] text-foreground-secondary sm:text-[0.95rem]">
             {drip.description || 'No description'}
           </p>
 
           {drip.approvedBy?.email ? (
-            <p className="mt-3 text-xs text-foreground-muted">
+            <p className="mt-3 text-xs [overflow-wrap:anywhere] text-foreground-muted">
               Approved by {drip.approvedBy.email}
             </p>
           ) : null}
@@ -579,13 +579,14 @@ function TemplatePreview({ step, index, dayNumber }) {
   const cards = normalizeCards(step)
 
   return (
-    <article className="rounded-2xl border border-border bg-background-elevated/80 p-3.5 shadow-sm sm:p-4">
+    <article className="min-w-0 rounded-2xl border border-border bg-background-elevated/80 p-3.5 shadow-sm sm:p-4">
       <div className="flex items-start gap-3">
         <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-muted text-xs font-bold text-primary-700">
           {index + 1}
         </div>
 
-        <div className="min-w-0 flex-1">
+        {/* `anywhere` lets long media URLs / template names wrap instead of widening the page. */}
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="text-sm font-semibold text-foreground">
               {step.templateName || `Template ${index + 1}`}
@@ -674,7 +675,7 @@ function PrimaryButton({ children, onClick, disabled }) {
       onClick={onClick}
       disabled={disabled}
       className="
-        inline-flex h-9 items-center rounded-full bg-primary px-4 text-sm font-semibold
+        inline-flex h-9 shrink-0 items-center rounded-full bg-primary px-4 text-sm font-semibold whitespace-nowrap
         text-on-primary shadow-[0_6px_18px_rgb(249_115_22_/_0.32)]
         transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-55
       "
@@ -690,7 +691,7 @@ function GhostButton({ children, tone = 'default', to, onClick, disabled }) {
       ? 'text-danger-700 hover:bg-danger-muted/70'
       : 'text-foreground-secondary hover:bg-white/55 hover:text-foreground'
 
-  const className = `inline-flex h-9 items-center rounded-full px-3.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${toneClass}`
+  const className = `inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${toneClass}`
 
   if (to) {
     return (

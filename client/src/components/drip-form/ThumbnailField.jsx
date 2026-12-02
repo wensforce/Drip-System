@@ -4,6 +4,8 @@ import {
   isAllowedThumbnailType,
   uploadThumbnailFile,
 } from '../../api/uploads'
+import { useImageCrop } from '../../hooks/useImageCrop'
+import ImageCropModal from './ImageCropModal'
 
 const MODES = [
   { value: 'upload', label: 'Upload' },
@@ -12,6 +14,8 @@ const MODES = [
 
 /**
  * Thumbnail via file upload (presigned S3) or pasteable URL.
+ * Uploaded files are cropped to 16:9 first (react-easy-crop);
+ * pasted links are used as-is.
  * Always writes the final public URL into `value`.
  */
 export default function ThumbnailField({
@@ -26,6 +30,7 @@ export default function ThumbnailField({
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState(null)
   const [previewBroken, setPreviewBroken] = useState(false)
+  const cropper = useImageCrop()
 
   const thumbnail = value?.trim() || ''
 
@@ -35,20 +40,36 @@ export default function ThumbnailField({
     setUploadError(null)
   }
 
-  const handleFile = async (file) => {
+  /** Step 1: validate the picked file, then open the 16:9 crop dialog. */
+  const handleFile = (file) => {
     if (!file || disabled || uploading) return
 
     if (!isAllowedThumbnailType(file.type)) {
       setUploadError('Use a JPEG, PNG, WebP, or GIF image')
+      if (fileRef.current) fileRef.current.value = ''
       return
     }
+
+    setUploadError(null)
+    cropper.start(file)
+  }
+
+  const cancelCrop = () => {
+    cropper.cancel()
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  /** Step 2: crop, then upload only the selected 16:9 area. */
+  const confirmCrop = async () => {
+    const cropped = await cropper.confirm()
+    if (!cropped) return
 
     setUploading(true)
     setUploadError(null)
     setPreviewBroken(false)
 
     try {
-      const fileUrl = await uploadThumbnailFile(file)
+      const fileUrl = await uploadThumbnailFile(cropped)
       onChange?.(fileUrl)
     } catch (err) {
       const apiMessage = err?.response
@@ -130,7 +151,7 @@ export default function ThumbnailField({
                 {uploading ? 'Uploading…' : 'Upload an image'}
               </p>
               <p className="mt-0.5 text-xs text-foreground-muted">
-                JPEG, PNG, WebP, or GIF
+                JPEG, PNG, WebP, or GIF · cropped to 16:9
               </p>
             </div>
             <label
@@ -174,7 +195,7 @@ export default function ThumbnailField({
           <img
             src={thumbnail}
             alt=""
-            className="aspect-[2/1] w-full object-cover"
+            className="aspect-video w-full object-cover"
             onError={() => setPreviewBroken(true)}
           />
           <button
@@ -207,6 +228,22 @@ export default function ThumbnailField({
           </button>
         </div>
       ) : null}
+
+      <ImageCropModal
+        open={cropper.isOpen}
+        imageSrc={cropper.imageSrc}
+        aspect={cropper.aspect}
+        crop={cropper.crop}
+        zoom={cropper.zoom}
+        onCropChange={cropper.setCrop}
+        onZoomChange={cropper.setZoom}
+        onCropComplete={cropper.onCropComplete}
+        canConfirm={cropper.canConfirm}
+        processing={cropper.processing}
+        error={cropper.error}
+        onConfirm={confirmCrop}
+        onCancel={cancelCrop}
+      />
     </div>
   )
 }

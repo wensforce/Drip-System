@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getApiErrorMessages, listDrips } from '../api/drips'
 import { listProducts } from '../api/products'
+import { LEAD_STATUSES } from '../components/drip-form/dripFormUtils'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll'
 
@@ -36,6 +37,7 @@ const Drips = () => {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('ALL')
   const [product, setProduct] = useState('')
+  const [leadStatus, setLeadStatus] = useState('')
   const [products, setProducts] = useState([])
   const debouncedSearch = useDebouncedValue(search, 350)
 
@@ -60,8 +62,9 @@ const Drips = () => {
         status: status === 'ALL' ? undefined : status,
         search: debouncedSearch,
         product: product || undefined,
+        leadStatus: leadStatus || undefined,
       }),
-    [status, debouncedSearch, product],
+    [status, debouncedSearch, product, leadStatus],
   )
 
   const {
@@ -75,7 +78,7 @@ const Drips = () => {
     retry,
   } = useInfiniteScroll({
     fetchPage,
-    deps: [status, debouncedSearch, product],
+    deps: [status, debouncedSearch, product, leadStatus],
   })
 
   const errorMessages = error ? getApiErrorMessages(error) : []
@@ -142,6 +145,26 @@ const Drips = () => {
               {products.map((p) => (
                 <option key={p.id} value={p.name}>
                   {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="shrink-0 sm:w-48">
+            <span className="sr-only">Lead status</span>
+            <select
+              value={leadStatus}
+              onChange={(e) => setLeadStatus(e.target.value)}
+              className="
+                h-10 w-full rounded-full border border-white/70 bg-white/55 px-3.5 text-sm
+                text-foreground shadow-[inset_0_1px_0_rgb(255_255_255_/_0.9)] outline-none
+                focus:bg-white/75 focus:ring-2 focus:ring-primary/20
+              "
+            >
+              <option value="">All lead statuses</option>
+              {LEAD_STATUSES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
                 </option>
               ))}
             </select>
@@ -249,9 +272,33 @@ const Drips = () => {
   )
 }
 
+/** Distinct campaign days, using the same grouping as the drip detail page. */
+function countDripDays(steps) {
+  const sorted = [...(steps ?? [])].sort(
+    (a, b) => (a.stepOrder ?? 0) - (b.stepOrder ?? 0),
+  )
+  const days = new Set()
+  let nextAutoDay = 1
+
+  for (const step of sorted) {
+    let dayNum = Number(step.dayNumber) >= 1 ? Number(step.dayNumber) : null
+    if (dayNum == null) {
+      dayNum =
+        step.type === 'delayed' ? Math.max(1, nextAutoDay - 1) : nextAutoDay
+      if (step.type !== 'delayed') nextAutoDay += 1
+    } else {
+      nextAutoDay = Math.max(nextAutoDay, dayNum + 1)
+    }
+    days.add(dayNum)
+  }
+
+  return days.size
+}
+
 function DripCard({ drip }) {
   const meta = STATUS_META[drip.status] ?? STATUS_META.DISABLED
   const steps = drip.steps?.length ?? 0
+  const days = countDripDays(drip.steps)
 
   return (
     <article className="liquid-glass group flex h-full flex-col overflow-hidden rounded-[1.5rem] transition-transform duration-200 hover:-translate-y-1">
@@ -289,6 +336,10 @@ function DripCard({ drip }) {
               <span aria-hidden>·</span>
             </>
           ) : null}
+          <span>
+            {days} day{days === 1 ? '' : 's'}
+          </span>
+          <span aria-hidden>·</span>
           <span>
             {steps} step{steps === 1 ? '' : 's'}
           </span>
