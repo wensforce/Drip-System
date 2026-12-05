@@ -21,6 +21,8 @@ export const getDripPreviewValidator = [
 
 const DRIP_STATUSES = ["PENDING", "APPROVED", "REJECTED", "DISABLED"];
 const LEAD_STATUSES = ["deck_sent", "estimation_approval"];
+/** Send-only: includes statuses that are never stored on Drip, only accepted on /send. */
+const SEND_LEAD_STATUSES = [...LEAD_STATUSES, "agent_sent_estimate"];
 
 const dayAnchorValidator = body("dayAnchor")
   .optional({ values: "null" })
@@ -303,8 +305,8 @@ export const sendDripStepValidator = [
     .trim()
     .notEmpty()
     .withMessage("leadStatus is required")
-    .isIn(LEAD_STATUSES)
-    .withMessage(`leadStatus must be one of: ${LEAD_STATUSES.join(", ")}`),
+    .isIn(SEND_LEAD_STATUSES)
+    .withMessage(`leadStatus must be one of: ${SEND_LEAD_STATUSES.join(", ")}`),
   dayAnchorValidator,
   delayOverridesValidator,
   handleValidation422,

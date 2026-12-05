@@ -273,27 +273,27 @@ const Drips = () => {
 }
 
 /** Distinct campaign days, using the same grouping as the drip detail page. */
-function countDripDays(steps) {
-  const sorted = [...(steps ?? [])].sort(
-    (a, b) => (a.stepOrder ?? 0) - (b.stepOrder ?? 0),
-  )
-  const days = new Set()
-  let nextAutoDay = 1
+  function countDripDays(steps) {
+    const sorted = [...(steps ?? [])].sort(
+      (a, b) => (a.stepOrder ?? 0) - (b.stepOrder ?? 0),
+    )
+    const days = new Set()
+    let nextAutoDay = 1
 
-  for (const step of sorted) {
-    let dayNum = Number(step.dayNumber) >= 1 ? Number(step.dayNumber) : null
-    if (dayNum == null) {
-      dayNum =
-        step.type === 'delayed' ? Math.max(1, nextAutoDay - 1) : nextAutoDay
-      if (step.type !== 'delayed') nextAutoDay += 1
-    } else {
-      nextAutoDay = Math.max(nextAutoDay, dayNum + 1)
+    for (const step of sorted) {
+      let dayNum = Number(step.dayNumber) >= 1 ? Number(step.dayNumber) : null
+      if (dayNum == null) {
+        dayNum =
+          step.type === 'delayed' ? Math.max(1, nextAutoDay - 1) : nextAutoDay
+        if (step.type !== 'delayed') nextAutoDay += 1
+      } else {
+        nextAutoDay = Math.max(nextAutoDay, dayNum + 1)
+      }
+      days.add(dayNum)
     }
-    days.add(dayNum)
-  }
 
-  return days.size
-}
+    return days.size
+  }
 
 function DripCard({ drip }) {
   const meta = STATUS_META[drip.status] ?? STATUS_META.DISABLED

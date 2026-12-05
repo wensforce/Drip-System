@@ -441,10 +441,13 @@ const stepSummary = (step, delayOverrides = null) => {
   };
 };
 
-const scheduleMeta = ({ dayAnchor, nextRunLocal, adjustments }) => ({
+const scheduleMeta = ({ dayAnchor, nextRunLocal, adjustments, leadStatus }) => ({
   dayAnchor,
   nextRunLocal: nextRunLocal ?? null,
   adjustments: adjustments ?? [],
+  ...(leadStatus != null && leadStatus !== ""
+    ? { leadStatus: String(leadStatus) }
+    : {}),
 });
 
 /**
@@ -468,6 +471,7 @@ export const sendDripStep = async (req, res) => {
       dripName,
       mobile,
       leadId,
+      leadStatus = null,
       lastStepOrder = 0,
       values = [],
       timezone = "UTC",
@@ -705,6 +709,7 @@ export const sendDripStep = async (req, res) => {
             dayAnchor,
             nextRunLocal: formatRunAtLocal(retryAt, tz),
             adjustments: ["RETRY"],
+            leadStatus,
           }),
         },
       });
@@ -781,6 +786,7 @@ export const sendDripStep = async (req, res) => {
           dayAnchor,
           nextRunLocal,
           adjustments,
+          leadStatus,
         }),
       },
     });
